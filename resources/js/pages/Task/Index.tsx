@@ -1,5 +1,5 @@
 // pages/tasks/index.tsx
-import { Head, useForm } from "@inertiajs/react";
+import { Head, useForm, router } from "@inertiajs/react";
 import { useState, useMemo } from "react";
 import AppLayout from "@/layouts/app-layout";
 import { Button } from "@/components/ui/button";
@@ -43,30 +43,24 @@ interface Props {
   lists: List[];
 }
 
-interface FormData {
-  title: string;
-  description: string;
-  due_date: string;
-  list_id: string;
-  is_completed: boolean;
-}
-
 interface TaskFormData {
   title: string;
   description: string;
   due_date: string;
   list_id: string;
   is_completed: boolean;
+   [key: string]: any; // ← ye bahut important
 }
 
 export default function TaskIndex({ tasks, lists }: Props) {
   const [isOpen, setIsOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 5;
 
-  const { data, setData, post, processing, reset } = useForm<TaskFormData>({
+  const { data, setData, post, put, processing, reset } = useForm<Record<string, any>>({
     title: "",
     description: "",
     due_date: "",
@@ -74,14 +68,46 @@ export default function TaskIndex({ tasks, lists }: Props) {
     is_completed: false,
   });
 
-  const handleCreate = (e: React.FormEvent) => {
+
+  // Handle Create or Update
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    post("/tasks", {
-      onSuccess: () => {
-        reset();
-        setIsOpen(false);
-      },
+    if (editingId) {
+      put(`/tasks/${editingId}`, {
+        onSuccess: () => {
+          reset();
+          setIsOpen(false);
+          setEditingId(null);
+        },
+      });
+    } else {
+      post("/tasks", {
+        onSuccess: () => {
+          reset();
+          setIsOpen(false);
+        },
+      });
+    }
+  };
+
+  // Edit Task
+  const handleEdit = (task: Task) => {
+    setData({
+      title: task.title,
+      description: task.description || "",
+      due_date: task.due_date || "",
+      list_id: String(task.list_id),
+      is_completed: task.is_completed,
     });
+    setEditingId(task.id);
+    setIsOpen(true);
+  };
+
+  // Delete Task
+  const handleDelete = (id: number) => {
+    if (confirm("Are you sure you want to delete this task?")) {
+      router.delete(`/tasks/${id}`);
+    }
   };
 
   // Filtering logic
@@ -89,7 +115,9 @@ export default function TaskIndex({ tasks, lists }: Props) {
     return tasks.data.filter((task) => {
       const matchesSearch =
         task.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (task.description || "").toLowerCase().includes(searchTerm.toLowerCase());
+        (task.description || "")
+          .toLowerCase()
+          .includes(searchTerm.toLowerCase());
 
       const matchesStatus =
         statusFilter === "all"
@@ -120,14 +148,15 @@ export default function TaskIndex({ tasks, lists }: Props) {
           <Dialog open={isOpen} onOpenChange={setIsOpen}>
             <DialogTrigger asChild>
               <Button className="w-full md:w-auto">
-                <Plus className="mr-2 h-4 w-4" /> New Task
+                <Plus className="mr-2 h-4 w-4" />
+                {editingId ? "Edit Task" : "New Task"}
               </Button>
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>Create New Task</DialogTitle>
+                <DialogTitle>{editingId ? "Edit Task" : "Create New Task"}</DialogTitle>
               </DialogHeader>
-              <form onSubmit={handleCreate} className="space-y-4">
+              <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
                   <Label htmlFor="title">Title *</Label>
                   <Input
@@ -183,7 +212,7 @@ export default function TaskIndex({ tasks, lists }: Props) {
                   <Label htmlFor="completed">Completed</Label>
                 </div>
                 <Button type="submit" disabled={processing} className="w-full">
-                  Create Task
+                  {editingId ? "Update Task" : "Create Task"}
                 </Button>
               </form>
             </DialogContent>
@@ -225,11 +254,21 @@ export default function TaskIndex({ tasks, lists }: Props) {
             <table className="w-full">
               <thead className="bg-gray-50">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Title</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">List</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Due Date</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Title
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    List
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Due Date
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Status
+                  </th>
+                  <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200">
@@ -265,13 +304,19 @@ export default function TaskIndex({ tasks, lists }: Props) {
                       </td>
                       <td className="px-4 py-3 text-right">
                         <div className="flex justify-end gap-2">
-                          <Button size="sm" variant="outline" className="h-8 w-8 p-0">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 w-8 p-0"
+                            onClick={() => handleEdit(task)}
+                          >
                             <Edit2 className="h-4 w-4" />
                           </Button>
                           <Button
                             size="sm"
                             variant="destructive"
                             className="h-8 w-8 p-0"
+                            onClick={() => handleDelete(task.id)}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>

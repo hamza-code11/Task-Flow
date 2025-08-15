@@ -116,6 +116,6 @@ class TaskController extends Controller
     public function destroy(Task $task)
     {
         $task->delete();
-        return redirect()->route('tasks.Index')->with('success', 'Task Deleted successfully');
+        return redirect()->route('tasks.index')->with('success', 'Task Deleted successfully');
     }
 }
